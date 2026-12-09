@@ -1,0 +1,60 @@
+name: Build double-battles test release
+
+# Engine-only test build of the double-battles branch: no ROM, no data pack.
+# Pushes to double-battles upload Emerald3DS.3dsx + Emerald3DS.smdh as a
+# workflow artifact. Pushing a tag like double-battles-test-1 also creates
+# a GitHub release with those two files attached, so Zach can install the
+# engine on his 3DS and build the data pack from his own ROM with the
+# web/desktop builder as usual.
+
+on:
+  push:
+    branches: [double-battles]
+    tags: ["double-battles-test-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-3ds:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential g++ libpng-dev python3 python3-pil git
+      - name: Bootstrap and build
+        run: |
+          python3 -m py_compile tools/port_common/gen_asset_table.py
+          python3 builder/tests/test_asset_table_compatibility.py
+          python3 tools/bootstrap.py --make -j4 --python python3
+      - name: Engine-only 3DSX
+        run: make -C build/upstream/3ds_port release PYTHON=python3
+      - name: Audit the build outputs that would ship
+        run: |
+          mkdir -p ship && cp build/upstream/3ds_port/dist/Emerald3DS.3dsx build/upstream/3ds_port/dist/Emerald3DS.smdh ship/
+          # In payload/, where the release ships them (release_audit_allow.toml [large]).
+          python3 -c "import zipfile,pathlib; z=zipfile.ZipFile('ship.zip','w'); [z.write(p, 'payload/' + p.name) for p in pathlib.Path('ship').iterdir()]"
+          python3 tools/release_audit.py --zip ship.zip --strict
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emerald3ds-engine-double-battles
+          path: ship/
+      - name: Release on test tag
+        if: startsWith(github.ref, 'refs/tags/double-battles-test-')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ship/Emerald3DS.3dsx
+            ship/Emerald3DS.smdh
+          body: |
+            Test build of the double-battles branch (DOUBLE TRAINERS and
+            DOUBLE WILD Enhancements, both OFF by default).
+
+            Engine only: install Emerald3DS.3dsx / Emerald3DS.smdh, then
+            build the data pack from your own clean Emerald ROM with the
+            web/desktop builder as usual. No ROM or data pack is included
+            in this release.
