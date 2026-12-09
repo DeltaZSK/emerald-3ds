@@ -1,0 +1,269 @@
+Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: double battles
+Applies after 0075-seeded-species-randomizer.patch; apply with tools/bootstrap.py.
+
+Two optional Enhancements (OPTIONS, second page; 3ds_port/src/3ds_extras.c):
+DOUBLE TRAINERS makes single trainers send out two Pokemon at once, and
+DOUBLE WILD makes random wild encounters come in pairs. Both are OFF by
+default and each is toggled on its own. A double is only forced when both
+sides have two Pokemon able to battle; otherwise the battle stays single.
+Battle Frontier, Battle Pyramid and Trainer Hill battles keep their own
+rules, as do link and partner battles; Safari, roamers, legendaries and
+scripted wild battles never become doubles. Visible-wild touch encounters
+are also left single: the second wild Pokemon is only rolled for random
+grass, water, Rock Smash and fishing encounters.
+
+diff --git a/src/battle_setup.c b/src/battle_setup.c
+--- a/src/battle_setup.c
++++ b/src/battle_setup.c
+@@ -1,6 +1,9 @@
+ #include "global.h"
+ #ifdef PORT_BRIDGE
+ #include "port_platform.h"
+ #endif
++#ifdef PLATFORM_3DS
++#include "3ds_extras.h" // optional settings (OPTIONS pages)
++#endif
+ #include "battle.h"
+ #include "battle_setup.h"
+@@ -405,11 +408,20 @@ static void DoStandardWildBattle(void)
+ {
+     LockPlayerFieldControls();
+     FreezeObjectEvents();
+     StopPlayerAvatar();
+     gMain.savedCallback = CB2_EndWildBattle;
+     gBattleTypeFlags = 0;
++#ifdef PLATFORM_3DS
++    // Double wild battles (OPTIONS, ENHANCEMENTS): the second wild Pokemon,
++    // if one was rolled in wild_encounter.c, makes this a double battle.
++    // Safari, roamers, legendaries and scripted battles never reach here.
++    if (CtrExtras_Get("double_wild") != 0
++        && CurrentBattlePyramidLocation() == PYRAMID_LOCATION_NONE
++        && GetMonData(&gEnemyParty[1], MON_DATA_SPECIES, NULL) != SPECIES_NONE)
++        gBattleTypeFlags |= BATTLE_TYPE_DOUBLE;
++#endif
+     if (CurrentBattlePyramidLocation() != PYRAMID_LOCATION_NONE)
+     {
+         VarSet(VAR_TEMP_PLAYING_PYRAMID_MUSIC, 0);
+         gBattleTypeFlags |= BATTLE_TYPE_PYRAMID;
+     }
+@@ -1288,6 +1300,41 @@ void ClearTrainerFlag(u16 trainerId)
+ {
+     FlagClear(TRAINER_FLAGS_START + trainerId);
+ }
++
++#ifdef PLATFORM_3DS
++// The player's Pokemon able to battle: not an egg, not fainted. A double
++// battle needs two of them, on both sides.
++static u8 CountAlivePlayerMons(void)
++{
++    u8 count = 0;
++    int i;
++
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        u32 species = GetMonData(&gPlayerParty[i], MON_DATA_SPECIES_OR_EGG);
++
++        if (species != SPECIES_EGG && species != SPECIES_NONE && GetMonData(&gPlayerParty[i], MON_DATA_HP) != 0)
++            count++;
++    }
++    return count;
++}
++
++// Whether the double-trainer setting turns this trainer battle into a
++// double battle. Two-trainer battles keep their own rules, and Battle
++// Frontier, Battle Pyramid and Trainer Hill battles are left alone.
++static bool8 DoubleTrainersEnabled(void)
++{
++    if (CtrExtras_Get("double_trainers") == 0)
++        return FALSE;
++    if (CurrentBattlePyramidLocation() != PYRAMID_LOCATION_NONE || InTrainerHillChallenge())
++        return FALSE;
++    if (CountAlivePlayerMons() < 2)
++        return FALSE;
++    if (gTrainers[gTrainerBattleOpponent_A].partySize < 2)
++        return FALSE;
++    return TRUE;
++}
++#endif
+ 
+ void BattleSetup_StartTrainerBattle(void)
+ {
+@@ -1293,5 +1340,9 @@ void BattleSetup_StartTrainerBattle(void)
+ {
+     if (gNoOfApproachingTrainers == 2)
+         gBattleTypeFlags = (BATTLE_TYPE_DOUBLE | BATTLE_TYPE_TWO_OPPONENTS | BATTLE_TYPE_TRAINER);
++#ifdef PLATFORM_3DS
++    else if (DoubleTrainersEnabled())
++        gBattleTypeFlags = (BATTLE_TYPE_DOUBLE | BATTLE_TYPE_TRAINER);
++#endif
+     else
+         gBattleTypeFlags = (BATTLE_TYPE_TRAINER);
+@@ -1391,6 +1442,10 @@ void BattleSetup_StartRematchBattle(void)
+ {
+-    gBattleTypeFlags = BATTLE_TYPE_TRAINER;
++#ifdef PLATFORM_3DS
++    gBattleTypeFlags = DoubleTrainersEnabled() ? (BATTLE_TYPE_DOUBLE | BATTLE_TYPE_TRAINER) : BATTLE_TYPE_TRAINER;
++#else
++    gBattleTypeFlags = BATTLE_TYPE_TRAINER;
++#endif
+     gMain.savedCallback = CB2_EndRematchBattle;
+     DoTrainerBattle();
+     ScriptContext_Stop();
+ }
+diff --git a/src/wild_encounter.c b/src/wild_encounter.c
+--- a/src/wild_encounter.c
++++ b/src/wild_encounter.c
+@@ -403,37 +403,44 @@ static void CreateWildMonInSlot(u16 species, u8 level, u8 slot)
+-static void CreateWildMon(u16 species, u8 level)
++static void CreateWildMonInSlot(u16 species, u8 level, u8 slot)
+ {
+     bool32 checkCuteCharm;
+ 
+-    ZeroEnemyPartyMons();
+     checkCuteCharm = TRUE;
+ 
+     switch (gSpeciesInfo[species].genderRatio)
+     {
+     case MON_MALE:
+     case MON_FEMALE:
+     case MON_GENDERLESS:
+         checkCuteCharm = FALSE;
+         break;
+     }
+ 
+     if (checkCuteCharm
+         && !GetMonData(&gPlayerParty[0], MON_DATA_SANITY_IS_EGG)
+         && GetMonAbility(&gPlayerParty[0]) == ABILITY_CUTE_CHARM
+         && Random() % 3 != 0)
+     {
+         u16 leadingMonSpecies = GetMonData(&gPlayerParty[0], MON_DATA_SPECIES);
+         u32 leadingMonPersonality = GetMonData(&gPlayerParty[0], MON_DATA_PERSONALITY);
+         u8 gender = GetGenderFromSpeciesAndPersonality(leadingMonSpecies, leadingMonPersonality);
+ 
+         // misses mon is genderless check, although no genderless mon can have cute charm as ability
+         if (gender == MON_FEMALE)
+             gender = MON_MALE;
+         else
+             gender = MON_FEMALE;
+ 
+-        CreateMonWithGenderNatureLetter(&gEnemyParty[0], species, level, USE_RANDOM_IVS, gender, PickWildMonNature(), 0);
++        CreateMonWithGenderNatureLetter(&gEnemyParty[slot], species, level, USE_RANDOM_IVS, gender, PickWildMonNature(), 0);
+         return;
+     }
+ 
+-    CreateMonWithNature(&gEnemyParty[0], species, level, USE_RANDOM_IVS, PickWildMonNature());
++    CreateMonWithNature(&gEnemyParty[slot], species, level, USE_RANDOM_IVS, PickWildMonNature());
+ }
++
++// As CreateWildMon, but for the second wild Pokemon of a double battle:
++// the first one stays in place.
++static void CreateWildMon(u16 species, u8 level)
++{
++    ZeroEnemyPartyMons();
++    CreateWildMonInSlot(species, level, 0);
++}
+@@ -453,6 +460,70 @@ static void CreateWildMon(u16 species, u8 level)
+ #endif
+ 
++#ifdef PLATFORM_3DS
++// The player's Pokemon able to battle: not an egg, not fainted. A double
++// wild battle needs two of them.
++static u8 CountAlivePlayerMons(void)
++{
++    u8 count = 0;
++    int i;
++
++    for (i = 0; i < PARTY_SIZE; i++)
++    {
++        u32 species = GetMonData(&gPlayerParty[i], MON_DATA_SPECIES_OR_EGG);
++
++        if (species != SPECIES_EGG && species != SPECIES_NONE && GetMonData(&gPlayerParty[i], MON_DATA_HP) != 0)
++            count++;
++    }
++    return count;
++}
++
++// A second wild Pokemon from the same table, for a double wild battle
++// (OPTIONS, ENHANCEMENTS). Safari, Battle Pike and Battle Pyramid
++// encounters never get one.
++static void TryGenerateSecondWildMon(const struct WildPokemonInfo *wildMonInfo, u8 area, u8 flags)
++{
++    u8 wildMonIndex = 0;
++    u8 level;
++
++    if (CtrExtras_Get("double_wild") == 0)
++        return;
++    if (GetSafariZoneFlag()
++        || InBattlePike()
++        || CurrentBattlePyramidLocation() != PYRAMID_LOCATION_NONE)
++        return;
++    if (CountAlivePlayerMons() < 2)
++        return;
++
++    switch (area)
++    {
++    case WILD_AREA_LAND:
++        if (TRY_GET_ABILITY_INFLUENCED_WILD_MON_INDEX(wildMonInfo->wildPokemon, TYPE_STEEL, ABILITY_MAGNET_PULL, &wildMonIndex, LAND_WILD_COUNT))
++            break;
++        if (TRY_GET_ABILITY_INFLUENCED_WILD_MON_INDEX(wildMonInfo->wildPokemon, TYPE_ELECTRIC, ABILITY_STATIC, &wildMonIndex, LAND_WILD_COUNT))
++            break;
++
++        wildMonIndex = ChooseWildMonIndex_Land();
++        break;
++    case WILD_AREA_WATER:
++        if (TRY_GET_ABILITY_INFLUENCED_WILD_MON_INDEX(wildMonInfo->wildPokemon, TYPE_ELECTRIC, ABILITY_STATIC, &wildMonIndex, WATER_WILD_COUNT))
++            break;
++
++        wildMonIndex = ChooseWildMonIndex_WaterRock();
++        break;
++    case WILD_AREA_ROCKS:
++        wildMonIndex = ChooseWildMonIndex_WaterRock();
++        break;
++    }
++
++    level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
++    if (flags & WILD_CHECK_REPEL && !IsWildLevelAllowedByRepel(level))
++        return;
++
++    CreateWildMonInSlot(WILD_SPECIES(wildMonInfo->wildPokemon[wildMonIndex].species), level, 1);
++}
++#endif
++
+ static bool8 TryGenerateWildMon(const struct WildPokemonInfo *wildMonInfo, u8 area, u8 flags)
+ {
+     u8 wildMonIndex = 0;
+     u8 level;
+@@ -484,9 +555,13 @@ static bool8 TryGenerateWildMon(const struct WildPokemonInfo *wildMonInfo, u8 a
+     level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
+     if (flags & WILD_CHECK_REPEL && !IsWildLevelAllowedByRepel(level))
+         return FALSE;
+     if (gMapHeader.mapLayoutId != LAYOUT_BATTLE_FRONTIER_BATTLE_PIKE_ROOM_WILD_MONS && flags & WILD_CHECK_KEEN_EYE && !IsAbilityAllowingEncounter(level))
+         return FALSE;
+ 
+     CreateWildMon(WILD_SPECIES(wildMonInfo->wildPokemon[wildMonIndex].species), level);
++#ifdef PLATFORM_3DS
++    // A second wild Pokemon from the same table, for a double wild battle.
++    TryGenerateSecondWildMon(wildMonInfo, area, flags);
++#endif
+     return TRUE;
+ }
+@@ -496,8 +571,19 @@ static u16 GenerateFishingWildMon(const struct WildPokemonInfo *wildMonInfo, u8
+ {
+     u8 wildMonIndex = ChooseWildMonIndex_Fishing(rod);
+     u8 level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
+     u16 species = WILD_SPECIES(wildMonInfo->wildPokemon[wildMonIndex].species);
+ 
+     CreateWildMon(species, level);
++#ifdef PLATFORM_3DS
++    // A second fish from the same rod's table, for a double wild battle.
++    if (CtrExtras_Get("double_wild") != 0
++        && !GetSafariZoneFlag()
++        && CountAlivePlayerMons() >= 2)
++    {
++        u8 secondIndex = ChooseWildMonIndex_Fishing(rod);
++        u8 secondLevel = ChooseWildMonLevel(&wildMonInfo->wildPokemon[secondIndex]);
++        CreateWildMonInSlot(WILD_SPECIES(wildMonInfo->wildPokemon[secondIndex].species), secondLevel, 1);
++    }
++#endif
+     return species;
+ }
