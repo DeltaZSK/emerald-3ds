@@ -25,7 +25,7 @@ diff --git a/src/battle_setup.c b/src/battle_setup.c
 +#endif
  #include "battle.h"
  #include "battle_setup.h"
-@@ -405,11 +408,20 @@
+@@ -406,11 +409,20 @@
  {
      LockPlayerFieldControls();
      FreezeObjectEvents();
@@ -96,7 +96,7 @@ diff --git a/src/battle_setup.c b/src/battle_setup.c
 +#endif
      else
          gBattleTypeFlags = (BATTLE_TYPE_TRAINER);
-@@ -1391,6 +1442,10 @@
+@@ -1392,6 +1443,10 @@
  {
 -    gBattleTypeFlags = BATTLE_TYPE_TRAINER;
 +#ifdef PLATFORM_3DS
@@ -136,7 +136,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    CreateWildMonInSlot(species, level, 0);
 +}
  #ifdef BUGFIX
-@@ -453,6 +460,70 @@
+@@ -456,6 +463,70 @@
  #endif
  
 +#ifdef PLATFORM_3DS
@@ -221,7 +221,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +#endif
      return TRUE;
  }
-@@ -496,8 +571,19 @@
+@@ -495,8 +570,19 @@
  {
      u8 wildMonIndex = ChooseWildMonIndex_Fishing(rod);
      u8 level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
