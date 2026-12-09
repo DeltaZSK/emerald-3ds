@@ -87,6 +87,7 @@ static const OptRowDef sRowsScene[] = {
     GAME_ROW(OPT_VOXEL_BATTLE, CTR_TEXT("3D BATTLE", "COMBATE 3D", "COMBAT 3D", "BATTAGLIA 3D", "BATALHA 3D", "3D-KAMPF", "3D バトル")),
 };
 static const OptRowDef sRowsRules[] = {
+    EXTRA_ROW("double_trainers"),
     EXTRA_ROW("move_split"),
     EXTRA_ROW("ivs_evs"),
     EXTRA_ROW("infinite_tms"),
