@@ -1,5 +1,5 @@
 Emerald 3DS changes to pret/pokeemerald 76463dac15cad36aca5e2b3f6366abf9e53f814f: double battles
-Applies after 0075-seeded-species-randomizer.patch; apply with tools/bootstrap.py.
+Applies after 0082-japanese-pokedex-units.patch; apply with tools/bootstrap.py.
 
 Two optional Enhancements (OPTIONS, second page; 3ds_port/src/3ds_extras.c):
 DOUBLE TRAINERS makes single trainers send out two Pokemon at once, and
@@ -25,7 +25,7 @@ diff --git a/src/battle_setup.c b/src/battle_setup.c
 +#endif
  #include "battle.h"
  #include "battle_setup.h"
-@@ -405,11 +408,20 @@ static void DoStandardWildBattle(void)
+@@ -405,11 +408,20 @@
  {
      LockPlayerFieldControls();
      FreezeObjectEvents();
@@ -46,7 +46,7 @@ diff --git a/src/battle_setup.c b/src/battle_setup.c
          VarSet(VAR_TEMP_PLAYING_PYRAMID_MUSIC, 0);
          gBattleTypeFlags |= BATTLE_TYPE_PYRAMID;
      }
-@@ -1288,6 +1300,41 @@ void ClearTrainerFlag(u16 trainerId)
+@@ -1289,10 +1301,49 @@
  {
      FlagClear(TRAINER_FLAGS_START + trainerId);
  }
@@ -88,8 +88,6 @@ diff --git a/src/battle_setup.c b/src/battle_setup.c
  
  void BattleSetup_StartTrainerBattle(void)
  {
-@@ -1293,5 +1340,9 @@ void BattleSetup_StartTrainerBattle(void)
- {
      if (gNoOfApproachingTrainers == 2)
          gBattleTypeFlags = (BATTLE_TYPE_DOUBLE | BATTLE_TYPE_TWO_OPPONENTS | BATTLE_TYPE_TRAINER);
 +#ifdef PLATFORM_3DS
@@ -98,7 +96,7 @@ diff --git a/src/battle_setup.c b/src/battle_setup.c
 +#endif
      else
          gBattleTypeFlags = (BATTLE_TYPE_TRAINER);
-@@ -1391,6 +1442,10 @@ void BattleSetup_StartRematchBattle(void)
+@@ -1391,6 +1442,10 @@
  {
 -    gBattleTypeFlags = BATTLE_TYPE_TRAINER;
 +#ifdef PLATFORM_3DS
@@ -113,44 +111,19 @@ diff --git a/src/battle_setup.c b/src/battle_setup.c
 diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 --- a/src/wild_encounter.c
 +++ b/src/wild_encounter.c
-@@ -403,37 +403,44 @@ static void CreateWildMonInSlot(u16 species, u8 level, u8 slot)
+@@ -415,5 +415,4 @@
 -static void CreateWildMon(u16 species, u8 level)
 +static void CreateWildMonInSlot(u16 species, u8 level, u8 slot)
  {
      bool32 checkCuteCharm;
  
 -    ZeroEnemyPartyMons();
-     checkCuteCharm = TRUE;
- 
-     switch (gSpeciesInfo[species].genderRatio)
-     {
-     case MON_MALE:
-     case MON_FEMALE:
-     case MON_GENDERLESS:
-         checkCuteCharm = FALSE;
-         break;
-     }
- 
-     if (checkCuteCharm
-         && !GetMonData(&gPlayerParty[0], MON_DATA_SANITY_IS_EGG)
-         && GetMonAbility(&gPlayerParty[0]) == ABILITY_CUTE_CHARM
-         && Random() % 3 != 0)
-     {
-         u16 leadingMonSpecies = GetMonData(&gPlayerParty[0], MON_DATA_SPECIES);
-         u32 leadingMonPersonality = GetMonData(&gPlayerParty[0], MON_DATA_PERSONALITY);
-         u8 gender = GetGenderFromSpeciesAndPersonality(leadingMonSpecies, leadingMonPersonality);
- 
-         // misses mon is genderless check, although no genderless mon can have cute charm as ability
-         if (gender == MON_FEMALE)
-             gender = MON_MALE;
-         else
-             gender = MON_FEMALE;
- 
+@@ -446,3 +445,3 @@
 -        CreateMonWithGenderNatureLetter(&gEnemyParty[0], species, level, USE_RANDOM_IVS, gender, PickWildMonNature(), 0);
 +        CreateMonWithGenderNatureLetter(&gEnemyParty[slot], species, level, USE_RANDOM_IVS, gender, PickWildMonNature(), 0);
          return;
      }
- 
+@@ -450,3 +449,11 @@
 -    CreateMonWithNature(&gEnemyParty[0], species, level, USE_RANDOM_IVS, PickWildMonNature());
 +    CreateMonWithNature(&gEnemyParty[slot], species, level, USE_RANDOM_IVS, PickWildMonNature());
  }
@@ -162,7 +135,8 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +    ZeroEnemyPartyMons();
 +    CreateWildMonInSlot(species, level, 0);
 +}
-@@ -453,6 +460,70 @@ static void CreateWildMon(u16 species, u8 level)
+ #ifdef BUGFIX
+@@ -453,6 +460,70 @@
  #endif
  
 +#ifdef PLATFORM_3DS
@@ -233,7 +207,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
  {
      u8 wildMonIndex = 0;
      u8 level;
-@@ -484,9 +555,13 @@ static bool8 TryGenerateWildMon(const struct WildPokemonInfo *wildMonInfo, u8 a
+@@ -484,9 +555,13 @@
      level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
      if (flags & WILD_CHECK_REPEL && !IsWildLevelAllowedByRepel(level))
          return FALSE;
@@ -247,7 +221,7 @@ diff --git a/src/wild_encounter.c b/src/wild_encounter.c
 +#endif
      return TRUE;
  }
-@@ -496,8 +571,19 @@ static u16 GenerateFishingWildMon(const struct WildPokemonInfo *wildMonInfo, u8
+@@ -496,8 +571,19 @@
  {
      u8 wildMonIndex = ChooseWildMonIndex_Fishing(rod);
      u8 level = ChooseWildMonLevel(&wildMonInfo->wildPokemon[wildMonIndex]);
